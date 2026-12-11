@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Video Hindi Dubbing Tool</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { background: #1e293b; width: 100%; max-width: 560px; padding: 28px; border-radius: 16px; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+    h1 { font-size: 24px; margin-bottom: 8px; text-align: center; color: #38bdf8; }
+    p.sub { text-align: center; color: #94a3b8; font-size: 14px; margin-bottom: 24px; }
+    .upload-box { border: 2px dashed #475569; border-radius: 12px; padding: 28px 16px; text-align: center; cursor: pointer; transition: 0.2s; margin-bottom: 18px; }
+    .upload-box:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.05); }
+    .upload-box input { display: none; }
+    .file-name { margin-top: 10px; font-size: 14px; color: #38bdf8; font-weight: 600; word-break: break-all; }
+    label { display: block; font-size: 14px; color: #cbd5e1; margin-bottom: 6px; }
+    select { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 15px; margin-bottom: 18px; }
+    button { width: 100%; padding: 14px; border: none; border-radius: 10px; background: #0284c7; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    button:hover { background: #0369a1; }
+    button:disabled { background: #475569; cursor: not-allowed; }
+    .progress-wrap { display: none; margin-top: 22px; }
+    .bar-bg { width: 100%; height: 12px; background: #0f172a; border-radius: 99px; overflow: hidden; margin-bottom: 10px; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.4s ease; }
+    .status-text { font-size: 14px; color: #cbd5e1; text-align: center; }
+    .result-box { display: none; margin-top: 24px; text-align: center; }
+    video { width: 100%; border-radius: 10px; background: #000; margin-bottom: 14px; max-height: 320px; }
+    .download-btn { display: inline-block; width: 100%; padding: 13px; background: #16a34a; color: #fff; text-decoration: none; border-radius: 10px; font-weight: 600; }
+    .download-btn:hover { background: #15803d; }
+    .error-msg { color: #f87171; font-size: 14px; margin-top: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AI Hindi Video Dubber</h1>
+    <p class="sub">Kisi bhi language ka video upload karein aur turant Hindi mein badlein</p>
+
+    <div class="upload-box" onclick="document.getElementById('videoFile').click()">
+      <div>Click karke video select karein (MP4, MKV, MOV)</div>
+      <input type="file" id="videoFile" accept="video/*" />
+      <div class="file-name" id="fileName"></div>
+    </div>
+
+    <label for="voiceSelect">Hindi Voice Chunein:</label>
+    <select id="voiceSelect">
+      <option value="male">Male Voice (Madhur - Natural Hindi)</option>
+      <option value="female">Female Voice (Swara - Natural Hindi)</option>
+    </select>
+
+    <button id="convertBtn" onclick="startDubbing()">Hindi Mein Convert Karein</button>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+      <div class="status-text" id="statusText">Uploading...</div>
+    </div>
+
+    <div class="error-msg" id="errorMsg"></div>
+
+    <div class="result-box" id="resultBox">
+      <video id="previewPlayer" controls></video>
+      <a id="downloadLink" class="download-btn" href="#" download>Hindi Video Download Karein</a>
+    </div>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById("videoFile");
+    const fileNameEl = document.getElementById("fileName");
+    const convertBtn = document.getElementById("convertBtn");
+    const progressWrap = document.getElementById("progressWrap");
+    const barFill = document.getElementById("barFill");
+    const statusText = document.getElementById("statusText");
+    const resultBox = document.getElementById("resultBox");
+    const previewPlayer = document.getElementById("previewPlayer");
+    const downloadLink = document.getElementById("downloadLink");
+    const errorMsg = document.getElementById("errorMsg");
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length > 0) fileNameEl.textContent = "Selected: " + fileInput.files[0].name;
+    });
+
+    async function startDubbing() {
+      errorMsg.textContent = "";
+      resultBox.style.display = "none";
+      if (!fileInput.files.length) { errorMsg.textContent = "Pehle koi video file select karein."; return; }
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      formData.append("voice", document.getElementById("voiceSelect").value);
+
+      convertBtn.disabled = true;
+      progressWrap.style.display = "block";
+      barFill.style.width = "5%";
+      statusText.textContent = "Video server par upload ho raha hai...";
+
+      try {
+        const res = await fetch("/api/upload", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Upload fail ho gaya.");
+        pollStatus(data.job_id);
+      } catch (err) {
+        errorMsg.textContent = err.message;
+        convertBtn.disabled = false;
+      }
+    }
+
+    function pollStatus(jobId) {
+      const interval = setInterval(async () => {
+        try {
+          const res = await fetch(`/api/status/${jobId}`);
+          const data = await res.json();
+          barFill.style.width = data.progress + "%";
+          statusText.textContent = `${data.progress}% - ${data.message}`;
+
+          if (data.status === "done") {
+            clearInterval(interval);
+            previewPlayer.src = data.download_url;
+            downloadLink.href = data.download_url + "?download=true";
+            resultBox.style.display = "block";
+            convertBtn.disabled = false;
+          } else if (data.status === "error") {
+            clearInterval(interval);
+            errorMsg.textContent = data.message;
+            convertBtn.disabled = false;
+          }
+        } catch (err) {
+          clearInterval(interval);
+          errorMsg.textContent = "Server se connection toot gaya.";
+          convertBtn.disabled = false;
+        }
+      }, 2000);
+    }
+  </script>
+</body>
+</html>
