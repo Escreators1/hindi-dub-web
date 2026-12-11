@@ -18,13 +18,14 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 JOBS = {}
 ALLOWED_EXTENSIONS = {".mp4", ".mkv", ".mov", ".webm", ".avi"}
 
-def run_dubbing_job(job_id: str, input_path: str, output_path: str, voice: str):
+
+def run_dubbing_job(job_id: str, input_path: str, output_path: str, voice: str, keep_bg: bool):
     def update_status(progress: int, message: str):
         JOBS[job_id]["progress"] = progress
         JOBS[job_id]["message"] = message
 
     try:
-        dub_video_to_hindi(input_path, output_path, voice, update_status)
+        dub_video_to_hindi(input_path, output_path, voice, keep_bg, update_status)
         JOBS[job_id]["status"] = "done"
         JOBS[job_id]["download_url"] = f"/api/video/{job_id}"
     except Exception as e:
@@ -34,13 +35,20 @@ def run_dubbing_job(job_id: str, input_path: str, output_path: str, voice: str):
         if os.path.exists(input_path):
             os.remove(input_path)
 
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
     with open(os.path.join(STATIC_DIR, "index.html"), "r", encoding="utf-8") as f:
         return f.read()
 
+
 @app.post("/api/upload")
-async def upload_video(background_tasks: BackgroundTasks, file: UploadFile = File(...), voice: str = Form("male")):
+async def upload_video(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    voice: str = Form("male"),
+    keep_bg: bool = Form(True),
+):
     if not file.filename:
         raise HTTPException(status_code=400, detail="Valid video file select karein.")
 
@@ -55,15 +63,22 @@ async def upload_video(background_tasks: BackgroundTasks, file: UploadFile = Fil
     with open(input_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    JOBS[job_id] = {"status": "processing", "progress": 5, "message": "Video upload ho gaya, processing shuru ho rahi hai...", "download_url": None}
-    background_tasks.add_task(run_dubbing_job, job_id, input_path, output_path, voice)
+    JOBS[job_id] = {
+        "status": "processing",
+        "progress": 5,
+        "message": "Video upload ho gaya, processing shuru ho rahi hai...",
+        "download_url": None,
+    }
+    background_tasks.add_task(run_dubbing_job, job_id, input_path, output_path, voice, keep_bg)
     return {"job_id": job_id}
+
 
 @app.get("/api/status/{job_id}")
 async def get_status(job_id: str):
     if job_id not in JOBS:
         raise HTTPException(status_code=404, detail="Job nahi mila.")
     return JOBS[job_id]
+
 
 @app.get("/api/video/{job_id}")
 async def get_video(job_id: str, download: bool = False):
